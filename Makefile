@@ -1,10 +1,10 @@
-.PHONY: tea vercel dev build d-build d-run
+.PHONY: origin tea vercel dev build push
+
+origin:
+	git push origin main --tags
 
 tea:
-	git push tea main
-
-vercel:
-	git push vercel main
+	git push tea main --tags
 
 build:
 	npm run build
@@ -12,12 +12,6 @@ build:
 dev:
 	npm run dev
 
-d-build:
-	docker build -t mc-tv . --no-cache
-
-d-run:
-	@if [ -f .env ]; then \
-		docker run -d -p 3333:3333 --env-file .env --name mooncaketv mooncaketv; \
-	else \
-		docker run -d -p 3333:3333 --name mooncaketv mooncaketv; \
-	fi
+push:
+	git push origin main --tags && \
+	git push tea main --tags

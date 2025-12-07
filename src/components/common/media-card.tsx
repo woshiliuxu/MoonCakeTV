@@ -1,6 +1,5 @@
-import Hls from "hls.js";
 import { Calendar, Globe, Play, Wifi } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FaRegBookmark } from "react-icons/fa6";
 import { toast } from "sonner";
 
@@ -9,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 import { useUserStore } from "@/stores/user";
 
-import { Dazahui } from "@/schemas/dazahui";
+import { getVodUniqueId, VodObject } from "@/schemas/vod";
 
 import { SpeedTestResult } from "./types";
 import {
@@ -21,21 +20,19 @@ import {
 } from "./utils";
 
 interface MediaCardProps {
-  dazahui: Dazahui;
+  vodObject: VodObject;
   onClick?: () => void;
   showSpeedTest?: boolean;
   userId?: string; // Required for bookmark functionality
 }
 
 export function MediaCard({
-  dazahui,
+  vodObject,
   onClick,
   showSpeedTest = false,
   userId = "me",
 }: MediaCardProps) {
   const {
-    id,
-    mc_id,
     cover_image,
     title,
     // summary,
@@ -46,11 +43,24 @@ export function MediaCard({
     casting,
     m3u8_urls,
     source,
-  } = dazahui;
+  } = vodObject;
+
+  const vodUniqueId = getVodUniqueId(vodObject);
 
   const [speedTestResult, setSpeedTestResult] =
     useState<SpeedTestResult | null>(null);
   const [isTestingSpeed, setIsTestingSpeed] = useState(false);
+  const isMountedRef = useRef(true);
+  const hasStartedRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const timeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Bookmark functionality
   const { bookmarks, updateBookmarks } = useUserStore();
@@ -58,7 +68,9 @@ export function MediaCard({
   // Check if current item is bookmarked
   const isBookmarked =
     userId && bookmarks[userId]
-      ? bookmarks[userId]?.some((bookmark) => bookmark.mc_id === mc_id)
+      ? bookmarks[userId]?.some(
+          (bookmark) => getVodUniqueId(bookmark) === vodUniqueId,
+        )
       : false;
 
   const handleBookmarkClick = (e: React.MouseEvent) => {
@@ -66,7 +78,7 @@ export function MediaCard({
     if (!userId) return;
 
     const action = isBookmarked ? "delete" : "add";
-    updateBookmarks(userId, dazahui, action);
+    updateBookmarks(userId, vodObject, action);
     if (action === "add") {
       toast.success("添加收藏夹成功");
     }
@@ -76,49 +88,83 @@ export function MediaCard({
   };
 
   // Run speed test when component mounts and showSpeedTest is true
+
   useEffect(() => {
     const firstUrl = getFirstM3u8Url(m3u8_urls);
-    if (showSpeedTest && firstUrl && !speedTestResult && !isTestingSpeed) {
-      // Check if HLS.js is available
-      if (!Hls.isSupported()) {
-        console.error("❌ HLS.js is not supported in this browser");
-        setSpeedTestResult({
-          quality: "未知",
-          loadSpeed: "不支持",
-          pingTime: 0,
-        });
-        return;
-      }
+    if (!showSpeedTest || !firstUrl || speedTestResult) {
+      return () => {
+        if (timeoutRef.current) {
+          clearTimeout(timeoutRef.current);
+          timeoutRef.current = null;
+        }
+        if (abortRef.current) {
+          abortRef.current.abort();
+          abortRef.current = null;
+        }
+        hasStartedRef.current = false;
+      };
+    }
 
+    if (hasStartedRef.current) {
+      return () => {
+        // no-op cleanup; an in-flight test is already managed
+      };
+    }
+
+    timeoutRef.current = window.setTimeout(() => {
+      if (!isMountedRef.current || hasStartedRef.current) return;
+      hasStartedRef.current = true;
+      const abortController = new AbortController();
+      abortRef.current = abortController;
       setIsTestingSpeed(true);
-      testStreamSpeed(firstUrl)
+      testStreamSpeed(firstUrl, { signal: abortController.signal })
         .then((result) => {
-          setSpeedTestResult(result);
+          if (isMountedRef.current && !abortController.signal.aborted) {
+            setSpeedTestResult(result);
+          }
         })
-        .catch((error) => {
-          setSpeedTestResult({
-            quality: "未知",
-            loadSpeed: "测试失败",
-            pingTime: 0,
-          });
+        .catch(() => {
+          if (isMountedRef.current && !abortController.signal.aborted) {
+            setSpeedTestResult({
+              quality: "未知",
+              loadSpeed: "测试失败",
+              pingTime: 0,
+            });
+          }
         })
         .finally(() => {
-          setIsTestingSpeed(false);
+          if (isMountedRef.current) {
+            setIsTestingSpeed(false);
+          }
+          abortRef.current = null;
         });
-    }
-  }, [showSpeedTest, m3u8_urls, speedTestResult, isTestingSpeed]);
+    }, 400);
+
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
+      // allow restart only when dependencies change meaningfully
+      hasStartedRef.current = false;
+    };
+  }, [showSpeedTest, m3u8_urls, speedTestResult]);
 
   return (
     <Card
-      key={id}
-      className='group hover:shadow-lg transition-all duration-300 cursor-pointer overflow-hidden py-3'
+      key={vodUniqueId}
+      className='group gap-3 hover:shadow-lg transition-all duration-300 cursor-pointer overflow-hidden py-3 w-full'
       onClick={onClick}
     >
       <div className='relative'>
         {cover_image ? (
-          <div className='aspect-[3/4] overflow-hidden'>
+          <div className='aspect-[4/3] md:aspect-[3/4] overflow-hidden'>
             <img
-              key={mc_id}
+              key={vodUniqueId}
               src={cover_image}
               alt={title}
               loading='lazy'
@@ -128,12 +174,12 @@ export function MediaCard({
                 e.currentTarget.nextElementSibling?.classList.remove("hidden");
               }}
             />
-            <div className='hidden aspect-[3/4] bg-gradient-to-br from-slate-100 to-slate-200 justify-center items-center'>
+            <div className='hidden aspect-[4/3] md:aspect-[3/4] bg-gradient-to-br from-slate-100 to-slate-200 justify-center items-center'>
               <Play className='w-12 h-12 text-slate-400' />
             </div>
           </div>
         ) : (
-          <div className='aspect-[3/4] bg-gradient-to-br from-slate-100 to-slate-200 flex items-center justify-center'>
+          <div className='aspect-[4/3] md:aspect-[3/4] bg-gradient-to-br from-slate-100 to-slate-200 flex items-center justify-center'>
             <Play className='w-12 h-12 text-slate-400' />
           </div>
         )}
@@ -171,12 +217,8 @@ export function MediaCard({
               <>
                 {/* Speed and Quality Badge */}
                 <Badge
-                  variant={
-                    getSpeedBadgeProps(speedTestResult.loadSpeed).variant
-                  }
-                  className={
-                    getSpeedBadgeProps(speedTestResult.loadSpeed).className
-                  }
+                  variant={getSpeedBadgeProps(speedTestResult).variant}
+                  className={getSpeedBadgeProps(speedTestResult).className}
                 >
                   <Wifi className='w-3 h-3 mr-1' />
                   {speedTestResult.quality} | {speedTestResult.loadSpeed}
@@ -218,9 +260,14 @@ export function MediaCard({
         </div>
       </div>
 
-      <CardHeader className=''>
-        <CardTitle className='text-sm font-medium line-clamp-2 leading-tight flex items-center justify-between'>
-          {title}{" "}
+      <CardHeader className='gap-0'>
+        <CardTitle className='text-sm font-medium line-clamp-2 leading-tight flex items-center justify-between w-full h-full'>
+          {title}
+        </CardTitle>
+      </CardHeader>
+
+      <CardContent className='space-y-2'>
+        <div className='flex flex-wrap gap-1'>
           {source && (
             <Badge
               variant='secondary'
@@ -229,11 +276,6 @@ export function MediaCard({
               {getSourceBrand(source)}
             </Badge>
           )}
-        </CardTitle>
-      </CardHeader>
-
-      <CardContent className='space-y-2'>
-        <div className='flex flex-wrap gap-1'>
           {category && (
             <Badge variant='secondary' className='text-xs px-2 py-0.5'>
               {category}

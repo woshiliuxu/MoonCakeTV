@@ -1,84 +1,61 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useState } from "react";
 
 import { ThemeToggle } from "@/components/common/theme-toggle";
 
 import { useGlobalStore } from "@/stores/global";
 
-type AuthConfig = {
-  PASSWORD_MODE: "local" | "env" | "db";
-};
-
 export default function LoginPage() {
   const [username, setUsername] = useState<string>("");
   const [password, setPassword] = useState<string>("");
-
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { siteName } = useGlobalStore();
-
-  const [serverConfig, setServerConfig] = useState<AuthConfig>(
-    {} as AuthConfig,
-  );
-  const shouldAskUsername = serverConfig.PASSWORD_MODE === "db";
-
-  useEffect(() => {
-    fetch("/api/server-config", {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    })
-      .then((res) => {
-        return res.json();
-      })
-      .then((json) => {
-        setServerConfig(json.data);
-      })
-      .catch((err) => {
-        console.error("Server config fetch error:", err);
-        setServerConfig({} as AuthConfig);
-      });
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     e.stopPropagation();
 
-    if (serverConfig.PASSWORD_MODE === "env") {
-      if (!password) {
-        return;
+    if (!username) {
+      setError("请输入用户名");
+      return;
+    }
+
+    if (!password) {
+      setError("请输入密码");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          username,
+          password,
+        }),
+      });
+
+      const json = await res.json();
+
+      if (!res.ok || !json.data.success) {
+        setError(json.message || "登录失败");
+      } else {
+        // Success - redirect to home page
+        window.location.href = "/";
       }
-
-      setLoading(true);
-      setError(null);
-
-      try {
-        const res = await fetch("/api/login", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ password }),
-        });
-
-        const json = await res.json();
-
-        if (json.data.success) {
-          // Use a small delay before redirect for Safari compatibility
-          setTimeout(() => {
-            window.location.href = "/";
-          }, 100);
-        } else {
-          setError(json.message || "登录失败");
-        }
-      } catch (err) {
-        console.error("Login error:", err);
-        setError("网络错误，请重试");
-      } finally {
-        setLoading(false);
-      }
+    } catch (err) {
+      console.error("Login error:", err);
+      setError("网络错误，请重试");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -91,25 +68,23 @@ export default function LoginPage() {
         <h1 className='text-green-600 tracking-tight text-center text-3xl font-extrabold mb-8 bg-clip-text drop-shadow-xs'>
           {siteName}
         </h1>
-        <form onSubmit={handleSubmit} className='space-y-8'>
-          {shouldAskUsername && (
-            <div>
-              <label htmlFor='username' className='sr-only'>
-                用户名
-              </label>
-              <input
-                id='username'
-                type='text'
-                autoComplete='username'
-                className='block w-full rounded-lg border-0 py-3 px-4 text-gray-900 dark:text-gray-100 shadow-xs ring-1 ring-white/60 dark:ring-white/20 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:ring-2 focus:ring-green-500 focus:outline-none sm:text-base bg-white/60 dark:bg-zinc-800/60 backdrop-blur-sm'
-                placeholder='输入用户名'
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value.trim());
-                }}
-              />
-            </div>
-          )}
+        <form onSubmit={handleSubmit} className='space-y-6'>
+          <div>
+            <label htmlFor='username' className='sr-only'>
+              用户名
+            </label>
+            <input
+              id='username'
+              type='text'
+              autoComplete='username'
+              className='block w-full rounded-lg border-0 py-3 px-4 text-gray-900 dark:text-gray-100 shadow-xs ring-1 ring-white/60 dark:ring-white/20 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:ring-2 focus:ring-green-500 focus:outline-none sm:text-base bg-white/60 dark:bg-zinc-800/60 backdrop-blur-sm'
+              placeholder='输入用户名'
+              value={username}
+              onChange={(e) => {
+                setUsername(e.target.value);
+              }}
+            />
+          </div>
 
           <div>
             <label htmlFor='password' className='sr-only'>
@@ -120,10 +95,10 @@ export default function LoginPage() {
               type='password'
               autoComplete='current-password'
               className='block w-full rounded-lg border-0 py-3 px-4 text-gray-900 dark:text-gray-100 shadow-xs ring-1 ring-white/60 dark:ring-white/20 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:ring-2 focus:ring-green-500 focus:outline-none sm:text-base bg-white/60 dark:bg-zinc-800/60 backdrop-blur-sm'
-              placeholder='输入访问密码'
+              placeholder='输入密码'
               value={password}
               onChange={(e) => {
-                setPassword(e.target.value.trim());
+                setPassword(e.target.value);
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -143,11 +118,23 @@ export default function LoginPage() {
 
           <button
             type='submit'
-            disabled={!password || loading || (shouldAskUsername && !username)}
+            disabled={!username || !password || loading}
             className='cursor-pointer inline-flex w-full justify-center rounded-lg bg-green-600 py-3 text-base font-semibold text-white shadow-lg transition-all duration-200 hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-green-600'
           >
             {loading ? "登录中..." : "登录"}
           </button>
+
+          <div className='text-center text-sm'>
+            <span className='text-gray-600 dark:text-gray-400'>
+              还没有账户？
+            </span>{" "}
+            <Link
+              href='/signup'
+              className='font-semibold text-green-600 hover:text-green-500 dark:text-green-400 dark:hover:text-green-300'
+            >
+              立即注册
+            </Link>
+          </div>
         </form>
       </div>
     </div>

@@ -1,43 +1,53 @@
-/* eslint-disable no-console */
-
+import { jwtVerify } from "jose";
 import { NextRequest, NextResponse } from "next/server";
-
-import { validatePassword } from "@/actions/password";
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // 跳过不需要认证的路径
+  // Skip authentication for certain paths
   if (canSkipAuth(pathname)) {
     return NextResponse.next();
   }
 
-  const passwordMode = process.env.PASSWORD_MODE ?? "local";
-  // 如果不需要认证，直接放行
-  if (passwordMode === "local") {
+  // Check if password protection is disabled via env var
+  // DISABLE_AUTH=true means open/public mode (no password required)
+  if (process.env.DISABLE_AUTH === "true") {
     return NextResponse.next();
   }
 
-  // Get password from cookie instead of Authorization header
-  const mcAuthToken = request.cookies.get("mc-auth-token")?.value;
+  // Check for JWT token
+  const token = request.cookies.get("mc-auth-token")?.value;
 
-  if (passwordMode === "env") {
-    const { success } = validatePassword(mcAuthToken);
-    if (success) {
-      return NextResponse.next();
-    } else {
-      // 重定向到登录页面
-      const loginUrl = new URL("/login", request.url);
-      return NextResponse.redirect(loginUrl);
-    }
+  // If no token, redirect to login
+  if (!token) {
+    const loginUrl = new URL("/login", request.url);
+    return NextResponse.redirect(loginUrl);
   }
 
-  // If we reach here, the password mode is not supported
-  const loginUrl = new URL("/login", request.url);
-  return NextResponse.redirect(loginUrl);
+  // Verify JWT token
+  try {
+    const secret = new TextEncoder().encode(
+      process.env.JWT_SECRET || "default-secret-change-me-in-production",
+    );
+    const { payload } = await jwtVerify(token, secret);
+
+    // Token is valid, add user info to request headers
+    const response = NextResponse.next();
+    response.headers.set("x-user-username", (payload.username as string) || "");
+    response.headers.set("x-user-role", (payload.role as string) || "user");
+
+    return response;
+  } catch (error) {
+    // Token is invalid or expired, redirect to login
+    console.error(`[Middleware] Token verification failed:`, error);
+    const loginUrl = new URL("/login", request.url);
+    return NextResponse.redirect(loginUrl);
+  }
 }
 
-// 判断是否需要跳过认证的路径
+/**
+ * Paths that don't require authentication
+ */
 function canSkipAuth(pathname: string): boolean {
   const skipPaths = [
     // Static files
@@ -50,9 +60,9 @@ function canSkipAuth(pathname: string): boolean {
     "/screenshot.png",
     // Auth-related pages and API routes
     "/login",
-    "/register",
+    "/signup",
     "/api/login",
-    "/api/register",
+    "/api/signup",
     "/api/logout",
     "/api/server-config",
   ];
@@ -60,9 +70,8 @@ function canSkipAuth(pathname: string): boolean {
   return skipPaths.some((path) => pathname.startsWith(path));
 }
 
-// 配置middleware匹配规则
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|login|api/login|api/register|api/logout|api/server-config).*)",
+    "/((?!_next/static|_next/image|favicon.ico|login|signup|api/login|api/signup|api/logout|api/server-config).*)",
   ],
 };

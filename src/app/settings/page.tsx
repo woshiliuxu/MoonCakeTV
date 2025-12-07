@@ -1,16 +1,20 @@
 "use client";
 
-import { Settings } from "lucide-react";
+import { Shield } from "lucide-react";
+import Link from "next/link";
 
-import { useAdultModeToggle } from "@/components/common/adult-mode";
 import PageLayout from "@/components/common/page-layout";
 import { ThemeToggle } from "@/components/common/theme-toggle";
+import { SourceConfig } from "@/components/settings/source-config";
 import { LogoutButton } from "@/components/sidebar/logout-button";
-import { SettingsButton } from "@/components/sidebar/settings-button";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+
+import { useGlobalStore } from "@/stores/global";
 
 export default function SettingsPage() {
-  const { handleAdultModeToggle, AdultModeDialog, AdultModeStatus } =
-    useAdultModeToggle();
+  const { displayDouban, setDisplayDouban } = useGlobalStore();
+
   return (
     <PageLayout activePath='/settings'>
       <div className='container mx-auto px-4 py-8'>
@@ -19,21 +23,12 @@ export default function SettingsPage() {
             设置
           </h1>
 
-          <div className='bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6'>
-            {/* Simple grid layout for buttons */}
+          {/* Quick settings buttons */}
+          <div className='bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-6'>
+            <h2 className='text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4'>
+              快捷操作
+            </h2>
             <div className='grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4'>
-              <SettingsButton>
-                <div
-                  id='settings-button-container'
-                  className='cursor-pointer flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors'
-                >
-                  <Settings className='w-8 h-8' />
-                  <span className='text-sm font-medium text-gray-700 dark:text-gray-300'>
-                    应用设置
-                  </span>
-                </div>
-              </SettingsButton>
-
               <div
                 onClick={() => {
                   const button = document.querySelector(
@@ -49,34 +44,48 @@ export default function SettingsPage() {
                 </span>
               </div>
 
-              <div className='cursor-pointer flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors'>
-                <LogoutButton />
-                <span className='text-sm font-medium text-gray-700 dark:text-gray-300'>
-                  退出登录
-                </span>
-              </div>
-              <div
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleAdultModeToggle();
-                }}
-                className='cursor-pointer flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors'
+              <LogoutButton />
+
+              <Link
+                href='/admin'
+                className='flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors'
               >
-                <div className='flex items-center gap-2'>
-                  <span className='text-2xl'>🔞</span>
-                  <div className='flex flex-col'>
-                    <span className='text-sm font-medium text-gray-700 dark:text-gray-300'>
-                      18禁模式
-                    </span>
-                    <AdultModeStatus />
-                  </div>
-                </div>
+                <Shield className='w-8 h-8 text-purple-600 dark:text-purple-400' />
+                <span className='text-sm font-medium text-gray-700 dark:text-gray-300'>
+                  管理后台
+                </span>
+              </Link>
+            </div>
+          </div>
+
+          {/* Display settings */}
+          <div className='bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-6'>
+            <h2 className='text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4'>
+              显示设置
+            </h2>
+            <div className='flex flex-col gap-4'>
+              <div className='flex items-center justify-between gap-2'>
+                <Label
+                  htmlFor='displayDouban'
+                  className='text-gray-700 dark:text-gray-300'
+                >
+                  显示豆瓣热门和电视剧
+                </Label>
+                <Switch
+                  id='displayDouban'
+                  checked={displayDouban}
+                  onCheckedChange={setDisplayDouban}
+                />
               </div>
             </div>
           </div>
+
+          {/* Source configuration */}
+          <div className='bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6'>
+            <SourceConfig />
+          </div>
         </div>
       </div>
-      <AdultModeDialog />
     </PageLayout>
   );
 }

@@ -1,15 +1,16 @@
 "use client";
 
 import React from "react";
+import type Player from "video.js/dist/types/player";
 
-import VideoJS from "./video-js";
+import { McVideo } from "./mc-video";
 
 interface McPlayerProps {
   videoUrl: string;
   poster?: string | null;
 }
 
-export const McPlayer = ({ videoUrl, poster }: McPlayerProps) => {
+export const McPlayer = React.memo(({ videoUrl, poster }: McPlayerProps) => {
   // Video.js options configuration
   const videoJsOptions = {
     autoplay: true,
@@ -36,15 +37,18 @@ export const McPlayer = ({ videoUrl, poster }: McPlayerProps) => {
     ],
   };
 
-  const handlePlayerReady = (player: any) => {
+  const handlePlayerReady = (player: Player) => {
     console.log("Video.js player ready");
 
     // Auto play the video when ready
-    player.play().catch((error: unknown) => {
+    player.play()?.catch((error: unknown) => {
       console.warn("Autoplay failed:", error);
     });
 
-    // You can add any additional player setup here
+    player.on("loadedmetadata", () => {
+      console.log(player.duration());
+    });
+
     player.on("error", (err: unknown) => {
       console.error("Player error:", err);
     });
@@ -61,8 +65,12 @@ export const McPlayer = ({ videoUrl, poster }: McPlayerProps) => {
   }
 
   return (
-    <div className='bg-black rounded-lg overflow-hidden aspect-video'>
-      <VideoJS options={videoJsOptions} onReady={handlePlayerReady} />
+    <div className='bg-black rounded-lg overflow-hidden aspect-video w-full'>
+      <McVideo
+        key={videoUrl}
+        videoJsOptions={videoJsOptions}
+        onReady={handlePlayerReady}
+      />
     </div>
   );
-};
+});
